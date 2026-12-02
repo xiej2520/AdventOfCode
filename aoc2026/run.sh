@@ -1,3 +1,3 @@
 #!/usr/bin/env bash
 
-nix eval --file src/day1c.nix --extra-experimental-features pipe-operators
+nix eval --file src/day2c.nix --extra-experimental-features pipe-operators
