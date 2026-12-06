@@ -57,9 +57,9 @@ null
 { key = "value"; foo.bar.baz = 3; } # attribute set
 rec { a = 0; b = a * a; } # recursive attribute set
 
-let foo = "bar"; in { "1.0" = 1.0; ${foo} = "bar"; } # need interpolation for dynamic keys
+let foo = "bar"; in { "1.0" = 1.0; ${foo} = "bar"; }.${foo} # need interpolation for dynamic keys
 
-[ 1 "lists" "are" 0.0 "space" "delimited" function (f "applied") ]
+[ 1 "lists" "are" 0.0 "space" "delimited" (f "applied") ]
 input: output # 1 parameter function
 ```
 
@@ -131,6 +131,10 @@ in
   (f { a = 2; })
   (g { a = 1; b = 2; c = 3; })
 ]
+
+builtins.mul (builtins.add 1 2) 3
+1 |> builtins.add 2 |> builtins.mul 3
+builtins.mul 3 <| builtins.add 2 <| 1
 ```
 
 ## Control
@@ -148,7 +152,7 @@ builtins.tryEval (assert false; 1) # also catchable
 ## [`builtins` functions](https://nix.dev/manual/nix/2.28/language/builtins) 
 
 `builtins` is always in scope, some are unprefixed: `toString`, `map`, `import`, `throw`,
-`abort`, `derivation`, `baseNameOf`, `dirOf`, `removeAttrs`, `fetchTarball`, `isNull`, ....
+`derivation`, `baseNameOf`, `dirOf`, `removeAttrs`, `fetchTarball`, `isNull`, ...
 ```sh
 nix eval --expr 'builtins.attrNames builtins'
 nix eval --expr 'map (x: x * 2) [ 1 2 3 ]'
@@ -156,12 +160,14 @@ nix eval --impure --expr 'builtins.currentSystem' # impure builtins need --impur
 ```
 - `derivation attrs`
 - `toJSON`, `fromJSON`
-- `dirOf s`
 - Impure functions: `fetchGit`, `fetchTarball`
 - `abort errMsg`
 - `break v`: breakpoint in `--debugger` mode, else `v`
 - `isBool`, `isInt`, `isString`, `isNull`, `isList`, `isAttrs`, `isFunction`
 - `readFile` path to string
+- `all`, `any`, `bitOr`, `bitXor`, `ceil`, `concatLists`, `concatMap`, `div`, `elem`,
+  `elemAt`, `floor`, `match`, `mul`, `replaceStrings`, `seq`, `split`, `stringLength`,
+  `sub`, `substring`, ...
 
 ```nix
 let
@@ -173,7 +179,7 @@ in
   (builtins.elemAt list 0)
   (builtins.length list)
   (builtins.head list)
-  (builtins.tail list)
+  (builtins.tail list) # O(n)
   (builtins.map (x: x * 2) list)
   (builtins.filter (x: x > 1) list)
   (builtins.foldl' (x: y: x + y) 0 list == 6)
@@ -184,7 +190,7 @@ in
 
 ## `pkgs.lib`
 
-From nixpkgs, Contains a lot of useful functions and utilities for Nix.
+From nixpkgs, contains a lot of useful functions and utilities for Nix.
 - Flake (pure): `nixpkgs#lib` and `--apply`
 - Channel/NIX_PATH: `import <nixpkgs/lib>` `--impure`
 - pkgs: `(import <nixpkgs> {}).lib`
@@ -195,7 +201,7 @@ From nixpkgs, Contains a lot of useful functions and utilities for Nix.
 let
   lib = import <nixpkgs/lib>;
   list = [ 0 1 2 3 ];
-  in
+in
 [
   (lib.last list)
   (lib.forEach list (x: x * 2)) # map with swapped args
@@ -212,9 +218,60 @@ let
   (lib.sort (a: b: a < b) list)
   (lib.mapAttrsToList (name: value: { ${name} = value; }) { x = 1; y = 2; } == [ { x = 1; } { y = 2; } ])
   (lib.toInt "123456789" == 123456789)
-  (lib.strings.splitString " " "the quick brown fox" == ["the" "quick" "brown" "fox"])
 ]
 ```
+
+`lib.strings`:
+- `splitString " " "the quick brown fox" == [ "the" "quick" "brown" "fox" ]`
+- `splitStringBy (prev: curr: builtins.elem curr [ " " "\n" ]) keepSplit str` split by predicate
+- `join ", " [ "foo" "bar" ]`
+- `stringToCharacters s` (to list of bytes)
+- `stringAsChars (c: if c == "A" then "" else c)`
+- `toLower`, `toUpper`
+- `trim s`: trim leading and trailing " ", "\t", "\r", "\n", `trimWith { start = false; end = true; } s`
+- `hasInfix`, `hasPrefix`, `hasSuffix`
+- `removePrefix`, `removeSuffix`
+- `replaceString "world" "nix" "Hello, world" == "Hello, nix"`,
+- `replaceStrings [ "oo" "a" ] [ "a" "i" ] "foobar" == "fabir"`,
+- `levenshtein`, `levenshteinAtMost`
+
+`lib.lists`
+- `all`, `any`
+- `elem x list`: list membership
+- `findFirst`, `findFirstIndex`: first match or default
+- `flatten`: flatten recursively, use `concatLists` for one level
+- `foldl`, `foldr`, `foldl'` evaluates accumulator before application to avoid overflow
+- `mutuallyExclusive`: like `intersectLists a b == []` but faster
+- `naturalSort`: sorts numeric parts of strings
+- `partition (x: x > 2) [ 5 4 3 1 2 ] == { right = [ 5 4 3 ]; wrong = [ 1 2 ]; }`
+- `range 2 4 == [ 2 3 4 ]`
+- `remove 3 [ 2 3 4 3 ] == [ 2 4 ]`,
+- `removePrefix [ 1 2 ] [ 1 2 3 ] == [ 3 ]`
+- `replaceElemAt [ 1 2 ] 0 3 == [ 3 2 ]`,
+- `replicate 3 "a" == [ "a" "a" "a" ]`,
+- `reverseList`, `singleton`,
+- `sort`: increasing order based on comparator, `sortOn f == sort (p: q: f p < f q)`
+- `sublist` start count list
+- `subtractLists a b`: remove all elements of `a` from `b`.
+- `take`: first n elements, `takeEnd` last n
+- `toposort :: (a -> a -> Bool) -> [a] -> ({ result :: [a]; } | { cycle :: [a]; loops :: [a]; })`,
+- `unique`: remove duplicates, $O(n^2)$, `uniqueStrings` is $O(n log n)$,
+- `zipLists :: [a] -> [b] -> [{ fst :: a; snd :: b; }]`, `zipListsWith`
+
+`lib.debug`:
+```nix
+lib.trace { a.b.c = 3; } null
+trace: { a = «thunk»; }
+=> null
+lib.traceSeq { a.b.c = 3; } null
+trace: { a = { b = { c = 3; }; }; }
+=> null
+
+```
+- `traceSeq`: `builtins.trace`, but `builtins.deepSeq` first (evaluate recursively),
+  `traceSeqN`: avoid recursion.
+- `traceVal 0 == 0`: `trace: 0`, `traceValSeq`
+- `traceValFn :: (a -> b) -> a -> a`, `traceValFnSeq`, `traceValSeqN`, `traceValSeqFnN`
 
 ## `pkgs` and Derivations
 - `pkgs` contains many functions for building Nix packages.
@@ -228,7 +285,7 @@ let
 
 - Files usually start with a function that takes dependencies instead of importing them, eg
   ```nix
-  { pkgs ? import <nixpkgs> { }}:
+  { pkgs ? import <nixpkgs> { } }:
   ```
 - nixpkgs usually specifies dependencies of a file instead of taking the whole package set:
   ```nix
@@ -245,7 +302,7 @@ let
 - **Overrides** allow overriding derivation results.
   ```nix
   someProgram.overrideAttrs(old: {
-    configureFlags = old.configureFlags or [] ++ ["--mimic-threaten-tag"];
+    configureFlags = (old.configureFlags or []) ++ ["--mimic-threaten-tag"];
   })
   ```
 - **Overlays** allow combining overridden packages across nixpkgs.
@@ -253,7 +310,7 @@ let
   let
     overlay = (final: prev: {
       someProgram = prev.someProgram.overrideAttrs(old: {
-        configureFlags = old.configureFlags or [] ++ ["--mimic-threaten-tag"];
+        configureFlags = (old.configureFlags or []) ++ ["--mimic-threaten-tag"];
       });
     });
   in import <nixpkgs> { overlays = [ overlay ]; }
@@ -267,8 +324,9 @@ let
   - Concatenation is $O(n)$ of length of strings
 
 - Lists are `Value **elems` along with a length.
-  - Concatenation is $O(n)$ of the number of elements.
+  - Concatenation is $O(n + m)$ of the number of elements.
 
 - Attribute sets are array lists of bindings sorted by name.
   - $O(log n)$ binary search lookup
   - `//` union is $O(n + m)$
+
